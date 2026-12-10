@@ -1,11 +1,18 @@
 """PostgreSQL: document registry (status, company, year, page count)."""
 from datetime import datetime
+from pathlib import Path
 from typing import Optional
 
 from sqlalchemy import DateTime, Integer, String, Text, create_engine
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 from .config import settings
+
+if settings.database_url.startswith("sqlite:///"):
+    database_path = make_url(settings.database_url).database
+    if database_path and database_path != ":memory:":
+        Path(database_path).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
 
 engine = create_engine(
     settings.database_url,
