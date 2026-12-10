@@ -22,3 +22,15 @@ services:
         value: /tmp/financial-rag/data
       - key: DATABASE_URL
         value: sqlite:////tmp/financial-rag/data/financial-rag.db
+  - type: web
+    name: filing-desk-ui
+    runtime: static
+    buildCommand: cd frontend && npm ci && npm run build
+    staticPublishPath: frontend/dist
+    routes:
+      - type: rewrite
+        source: /api/*
+        destination: https://filing-desk-qzp8.onrender.com/api/*
+      - type: rewrite
+        source: /*
+        destination: /index.html
