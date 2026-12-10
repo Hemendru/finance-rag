@@ -34,7 +34,7 @@ def health():
     return {"status": "ok", "llm": f"{settings.llm_provider}:{settings.model_name}"}
 
 
-FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend-dist"
+FRONTEND_DIST = Path(__file__).resolve().parents[1] / "frontend-dist"
 if FRONTEND_DIST.is_dir():
     app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")
 
