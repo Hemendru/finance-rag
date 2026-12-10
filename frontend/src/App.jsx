@@ -35,8 +35,20 @@ export default function App() {
     setBusy(true);
     try {
       const r = await ask(question, scope);
-      setMessages((m) => [...m, { role: "assistant", ...r, text: r.answer }]);
-      const first = r.evidence.find((e) => r.pages.includes(e.page)) || r.evidence[0];
+      const evidence = Array.isArray(r?.evidence) ? r.evidence : [];
+      const pages = Array.isArray(r?.pages) ? r.pages : [];
+      const safeResponse = {
+        ...r,
+        answer: r?.answer || "No answer was generated.",
+        explanation: r?.explanation || "",
+        key_points: Array.isArray(r?.key_points) ? r.key_points : [],
+        evidence,
+        pages,
+        calculations: Array.isArray(r?.calculations) ? r.calculations : [],
+        token_usage: r?.token_usage || {},
+      };
+      setMessages((m) => [...m, { role: "assistant", ...safeResponse, text: safeResponse.answer }]);
+      const first = evidence.find((e) => pages.includes(e?.page)) || evidence[0];
       setFocus(first || null);
     } catch (e) {
       setMessages((m) => [...m, { role: "assistant", error: e.message }]);
