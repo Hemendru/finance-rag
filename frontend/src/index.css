@@ -1,0 +1,25 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Newsreader", Georgia, serif;
+  --color-ink: #0e2b26;
+  --color-paper: #edf1ee;
+  --color-sheet: #f9fbf9;
+  --color-pen: #0b6e4f;
+  --color-hl: #ffe45c;
+  --color-rule: #c9d3cd;
+  --color-mute: #5b6f68;
+}
+
+html, body, #root { height: 100%; }
+body { background: var(--color-paper); color: var(--color-ink); font-family: var(--font-sans); }
+
+/* Evidence text reads like a marked-up filing: highlighter behind the cited passage */
+.marked { background: linear-gradient(transparent 8%, var(--color-hl) 8%, var(--color-hl) 92%, transparent 92%); }
+.md-table table { border-collapse: collapse; font-size: 12.5px; width: 100%; }
+.md-table td, .md-table th { border-bottom: 1px solid var(--color-rule); padding: 3px 8px; text-align: right; }
+.md-table td:first-child, .md-table th:first-child { text-align: left; }
+
+:focus-visible { outline: 2px solid var(--color-pen); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

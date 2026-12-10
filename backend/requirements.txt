@@ -1,0 +1,32 @@
+fastapi>=0.115
+uvicorn[standard]>=0.30
+pydantic>=2.7
+pydantic-settings>=2.3
+python-multipart>=0.0.9
+sqlalchemy>=2.0
+psycopg2-binary>=2.9
+
+# Document pipeline
+docling>=2.0
+pymupdf>=1.24
+pandas>=2.2
+tabulate>=0.9
+
+# Embeddings / retrieval
+qdrant-client>=1.12
+fastembed>=0.4
+sentence-transformers>=3.0
+
+# Numerical reasoning
+sympy>=1.13
+numpy>=1.26
+
+# LLM providers
+openai>=1.50
+anthropic>=0.40
+google-genai>=1.0
+
+# Offline evaluation
+ragas>=0.2
+datasets>=3.0
+sacrebleu>=2.4
