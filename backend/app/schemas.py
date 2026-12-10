@@ -35,3 +35,6 @@ class ChatResponse(BaseModel):
     intent: str = "fact_lookup"
     token_usage: dict = {}
     pages: list[int] = []
+    evidence: list[Evidence] = []
+    calculations: list[Calculation] = []
+    filters: dict = {}
