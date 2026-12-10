@@ -21,8 +21,8 @@ export default function Sidebar({ docs, scope, setScope, onUpload, onDelete, pag
   return (
     <aside className="flex min-h-0 flex-col border-r border-rule bg-sheet">
       <div className="px-5 pt-6 pb-4">
-        <h1 className="font-serif text-2xl font-semibold tracking-tight">Filing Desk</h1>
-        <p className="mt-1 text-sm text-mute">Ask questions of your annual reports, 10-Ks and earnings decks.</p>
+        <h1 className="font-serif text-2xl font-semibold tracking-tight">FinSearchAI</h1>
+        <p className="mt-1 text-sm text-mute">Ask questions across your financial reports, 10-Ks and earnings documents.</p>
       </div>
 
       <div className="space-y-2 px-5 pb-4">

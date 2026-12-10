@@ -25,6 +25,14 @@ function Assistant({ m, focus, setFocus }) {
     <div>
       <p className="font-serif text-[1.35rem] leading-snug">{m.answer}</p>
       {m.explanation && <p className="mt-3 max-w-prose text-[15px] leading-relaxed text-mute">{m.explanation}</p>}
+      {m.key_points?.length > 0 && (
+        <div className="mt-4 rounded border border-rule bg-sheet p-3">
+          <p className="mb-2 text-sm font-medium">Key takeaways</p>
+          <ol className="list-decimal space-y-1 pl-5 text-[15px] leading-relaxed">
+            {m.key_points.map((point, i) => <li key={i}>{point}</li>)}
+          </ol>
+        </div>
+      )}
       {m.calculations?.length > 0 && (
         <div className="mt-4 rounded border border-rule bg-sheet p-3">
           <p className="mb-2 flex items-center gap-1.5 text-sm font-medium"><Calculator size={15} /> Calculated with Python, not by the model</p>
@@ -35,14 +43,22 @@ function Assistant({ m, focus, setFocus }) {
         <div className="mt-4">
           <p className="mb-1.5 text-sm text-mute">Sources — pages {m.pages.join(", ")}</p>
           <div className="flex flex-wrap gap-2">
-            {m.evidence.map((e, i) => (
+            {m.evidence.map((e) => (
               <button key={e.id} onClick={() => setFocus(e)}
-                      className={`flex items-center gap-1.5 rounded border px-2 py-1 text-sm ${focus?.id === e.id ? "border-pen bg-hl/50" : "border-rule bg-white hover:border-pen"}`}>
-                <BookOpen size={13} /> p.{e.page} <span className="text-mute">{e.type}</span>
+                      title={`${e.filename} — page ${e.page}${e.section ? ` — ${e.section}` : ""}`}
+                      className={`flex max-w-full items-center gap-1.5 rounded border px-2 py-1 text-sm ${focus?.id === e.id ? "border-pen bg-hl/50" : "border-rule bg-white hover:border-pen"}`}>
+                <BookOpen size={13} />
+                <span className="max-w-44 truncate">{e.filename}</span>
+                <span className="shrink-0 text-mute">p.{e.page} · {e.type}</span>
               </button>
             ))}
           </div>
         </div>
+      )}
+      {m.token_usage?.total_tokens > 0 && (
+        <p className="mt-3 text-xs text-mute">
+          Answer tokens: {m.token_usage.total_tokens.toLocaleString()} (prompt {m.token_usage.prompt_tokens.toLocaleString()}, response {m.token_usage.completion_tokens.toLocaleString()})
+        </p>
       )}
     </div>
   );

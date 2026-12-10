@@ -31,7 +31,7 @@ class Calculation(BaseModel):
 class ChatResponse(BaseModel):
     answer: str
     explanation: str = ""
+    key_points: list[str] = []
+    intent: str = "fact_lookup"
+    token_usage: dict = {}
     pages: list[int] = []
-    evidence: list[Evidence] = []
-    calculations: list[Calculation] = []
-    filters: dict = {}

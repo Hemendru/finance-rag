@@ -7,6 +7,7 @@ Metrics : Recall@K, MRR | Exact Match, F1, BLEU | numerical accuracy | RAGAS fai
 """
 import argparse
 import json
+import math
 import re
 import statistics as st
 from pathlib import Path
@@ -71,6 +72,27 @@ def hit_rank(evidence: list[dict], row: dict) -> int | None:
     return None
 
 
+def context_is_relevant(evidence: dict, row: dict) -> bool:
+    snippet = norm(row.get("gold_evidence", ""))[:80]
+    if snippet and snippet in norm(evidence["text"]):
+        return True
+    gold_pages = row.get("gold_pages") or []
+    return bool(gold_pages and evidence["page"] in gold_pages)
+
+
+def retrieval_metrics(evidence: list[dict], row: dict) -> dict:
+    relevant = [context_is_relevant(e, row) for e in evidence]
+    rank = next((i for i, hit in enumerate(relevant, 1) if hit), None)
+    return {
+        "hit": 1.0 if rank else 0.0,
+        "reciprocal_rank": 1.0 / rank if rank else 0.0,
+        "precision": sum(relevant) / len(relevant) if relevant else 0.0,
+        "recall": 1.0 if rank else 0.0,
+        "relevance": sum(relevant) / len(relevant) if relevant else 0.0,
+        "ndcg": (1.0 / math.log2(rank + 1)) if rank else 0.0,
+    }
+
+
 def ragas_scores(records: list[dict]) -> dict:
     try:
         from ragas import EvaluationDataset, evaluate
@@ -96,24 +118,41 @@ def main():
 
     from sacrebleu import sentence_bleu
     recs, rr, rec_hits, em, f1s, bleu, num = [], [], [], [], [], [], []
+    precision_scores, relevance_scores, ndcgs = [], [], []
+    token_totals = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
     for row in load_rows(a.dataset, a.path, a.limit):
         out = run_query(row["question"])
         ans, gold = out["answer"], str(row["ground_truth"])
-        rank = hit_rank(out["evidence"], row) if (row.get("gold_pages") or row.get("gold_evidence")) else None
         if row.get("gold_pages") or row.get("gold_evidence"):
-            rec_hits.append(1.0 if rank else 0.0); rr.append(1 / rank if rank else 0.0)
+            metric = retrieval_metrics(out["evidence"], row)
+            rec_hits.append(metric["hit"]); rr.append(metric["reciprocal_rank"])
+            precision_scores.append(metric["precision"])
+            relevance_scores.append(metric["relevance"])
+            ndcgs.append(metric["ndcg"])
         em.append(float(norm(ans) == norm(gold))); f1s.append(f1(ans, gold))
         bleu.append(sentence_bleu(ans, [gold]).score)
         nc = numeric_correct(ans, gold)
         if nc is not None:
             num.append(float(nc))
+        usage = out.get("token_usage") or {}
+        for key in token_totals:
+            token_totals[key] += int(usage.get(key, 0) or 0)
         recs.append({"question": row["question"], "answer": ans, "ground_truth": gold,
-                     "contexts": [e["text"] for e in out["evidence"]]})
+                     "contexts": [e["text"] for e in out["evidence"]],
+                     "token_usage": usage})
         print(f"- {row['question'][:70]!r} -> {ans[:60]!r}")
 
     avg = lambda xs: round(st.mean(xs), 4) if xs else None
-    report = {f"Recall@{settings.top_k}": avg(rec_hits), "MRR": avg(rr), "ExactMatch": avg(em),
-              "F1": avg(f1s), "BLEU": avg(bleu), "NumericalAccuracy": avg(num), "n": len(recs)}
+    report = {
+        f"ContextRecall@{settings.top_k}": avg(rec_hits),
+        f"ContextPrecision@{settings.top_k}": avg(precision_scores),
+        f"ContextRelevance@{settings.top_k}": avg(relevance_scores),
+        f"HitRate@{settings.top_k}": avg(rec_hits),
+        "MRR": avg(rr), "NDCG": avg(ndcgs),
+        "ExactMatch": avg(em), "F1": avg(f1s), "BLEU": avg(bleu),
+        "NumericalAccuracy": avg(num), "TokenUsage": token_totals,
+        "n": len(recs),
+    }
     if not a.skip_ragas and recs:
         report.update(ragas_scores(recs))
     print("\n=== Evaluation report ===")

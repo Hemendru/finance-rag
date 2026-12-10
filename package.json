@@ -1,5 +1,5 @@
 {
-  "name": "filing-desk",
+  "name": "finsearchai",
   "private": true,
   "scripts": {
     "start": "node start.js"

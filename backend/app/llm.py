@@ -10,6 +10,7 @@ from .config import settings
 class LLM:
     def __init__(self):
         self.provider = settings.llm_provider.lower()
+        self.last_usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
 
     def _model_for(self, provider: str) -> str:
         if provider == "huggingface":
@@ -40,14 +41,26 @@ class LLM:
             r = client.chat.completions.create(
                 model=model, temperature=0, max_tokens=max_tokens,
                 messages=[{"role": "system", "content": system}, {"role": "user", "content": user}], **kw)
-            return r.choices[0].message.content or ""
+            text = r.choices[0].message.content or ""
+            usage = getattr(r, "usage", None)
+            if usage:
+                self._set_usage(getattr(usage, "prompt_tokens", 0), getattr(usage, "completion_tokens", 0))
+            else:
+                self._estimate_usage(system, user, text)
+            return text
 
         if p == "anthropic":
             from anthropic import Anthropic
             r = Anthropic(api_key=settings.anthropic_api_key).messages.create(
                 model=model, max_tokens=max_tokens, system=system,
                 messages=[{"role": "user", "content": user}])
-            return "".join(b.text for b in r.content if b.type == "text")
+            text = "".join(b.text for b in r.content if b.type == "text")
+            usage = getattr(r, "usage", None)
+            if usage:
+                self._set_usage(getattr(usage, "input_tokens", 0), getattr(usage, "output_tokens", 0))
+            else:
+                self._estimate_usage(system, user, text)
+            return text
 
         if p == "gemini":
             from google import genai
@@ -58,7 +71,13 @@ class LLM:
             client = genai.Client(api_key=settings.google_api_key)
             r = client.models.generate_content(
                 model=model, contents=user, config=cfg)
-            return r.text or ""
+            text = r.text or ""
+            usage = getattr(r, "usage_metadata", None)
+            if usage:
+                self._set_usage(getattr(usage, "prompt_token_count", 0), getattr(usage, "candidates_token_count", 0))
+            else:
+                self._estimate_usage(system, user, text)
+            return text
 
         raise ValueError(f"Unknown LLM_PROVIDER: {p}")
 
@@ -89,6 +108,20 @@ class LLM:
 
     def complete_json(self, system: str, user: str) -> dict:
         return parse_json(self.complete(system, user, json_mode=True))
+
+    def _set_usage(self, prompt_tokens: int = 0, completion_tokens: int = 0) -> None:
+        prompt = int(prompt_tokens or 0)
+        completion = int(completion_tokens or 0)
+        self.last_usage = {
+            "prompt_tokens": prompt,
+            "completion_tokens": completion,
+            "total_tokens": prompt + completion,
+        }
+
+    def _estimate_usage(self, system: str, user: str, text: str) -> None:
+        prompt_tokens = max(1, (len(system) + len(user) + 3) // 4)
+        completion_tokens = max(1, (len(text) + 3) // 4)
+        self._set_usage(prompt_tokens, completion_tokens)
 
 
 def parse_json(text: str) -> dict:
