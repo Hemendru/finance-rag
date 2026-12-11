@@ -99,22 +99,62 @@ def hybrid_search(dense: list[float], sparse: tuple[list[int], list[float]],
                   filters: dict, limit: int) -> list[dict]:
     with _LOCK:
         stored = _read_points()
-    sparse_lookup = dict(zip(sparse[0], sparse[1]))
-    candidates = []
+
+    filtered = []
     for point_id, point in stored.items():
         payload = point["payload"]
-        if not _matches(payload, filters):
-            continue
-        dense_score = _cosine(dense, point["vector"].get("dense", []))
+        if _matches(payload, filters):
+            filtered.append((point_id, point))
+
+    if not filtered:
+        return []
+
+    # Reciprocal rank fusion makes dense semantic similarity and lexical BM25
+    # independent of scale while preserving both retrieval signals.
+    dense_ranked = []
+    for point_id, point in filtered:
+        dense_ranked.append((_cosine(dense, point["vector"].get("dense", [])), point_id))
+    dense_ranked.sort(key=lambda item: item[0], reverse=True)
+
+    n_docs = len(filtered)
+    df: dict[int, int] = {}
+    lengths: dict[str, int] = {}
+    for point_id, point in filtered:
         bm25 = point["vector"].get("bm25", {})
-        sparse_score = sum(
-            sparse_lookup.get(index, 0.0) * value
-            for index, value in zip(bm25.get("indices", []), bm25.get("values", []))
-        )
-        candidates.append((dense_score + sparse_score, point_id, payload))
-    candidates.sort(key=lambda item: item[0], reverse=True)
-    return [{"id": point_id, "score": score, **payload}
-            for score, point_id, payload in candidates[:limit]]
+        indices = bm25.get("indices", [])
+        lengths[point_id] = sum(bm25.get("values", []))
+        for index in set(indices):
+            df[index] = df.get(index, 0) + 1
+
+    avg_len = sum(lengths.values()) / n_docs if n_docs else 1.0
+    k1, b = 1.2, 0.75
+    query_lookup = dict(zip(sparse[0], sparse[1]))
+    bm25_ranked = []
+    for point_id, point in filtered:
+        bm25 = point["vector"].get("bm25", {})
+        term_values = dict(zip(bm25.get("indices", []), bm25.get("values", [])))
+        score = 0.0
+        for index, query_tf in query_lookup.items():
+            tf = term_values.get(index, 0.0)
+            if tf <= 0:
+                continue
+            idf = math.log(1.0 + (n_docs - df.get(index, 0) + 0.5) / (df.get(index, 0) + 0.5))
+            norm = 1.0 - b + b * lengths[point_id] / max(avg_len, 1e-9)
+            score += idf * (tf * (k1 + 1.0)) / (tf + k1 * norm) * (1.0 + math.log1p(query_tf))
+        bm25_ranked.append((score, point_id))
+    bm25_ranked.sort(key=lambda item: item[0], reverse=True)
+
+    rrf: dict[str, float] = {}
+    for rank, (_, point_id) in enumerate(dense_ranked, 1):
+        rrf[point_id] = rrf.get(point_id, 0.0) + 1.0 / (60.0 + rank)
+    for rank, (_, point_id) in enumerate(bm25_ranked, 1):
+        rrf[point_id] = rrf.get(point_id, 0.0) + 1.0 / (60.0 + rank)
+
+    ranked = sorted(rrf, key=lambda point_id: rrf[point_id], reverse=True)[:limit]
+    dense_scores = {point_id: score for score, point_id in dense_ranked}
+    return [{"id": point_id, "score": rrf[point_id] + 0.00001 * dense_scores.get(point_id, 0.0),
+             **stored[point_id]["payload"]}
+            for point_id in ranked]
 
 
 def get_point(point_id: str) -> Optional[dict]:

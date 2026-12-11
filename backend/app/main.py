@@ -31,7 +31,22 @@ app.include_router(router, prefix="/api")
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "llm": f"{settings.llm_provider}:{settings.model_name}"}
+    configured = {
+        "openai": bool(settings.openai_api_key),
+        "huggingface": bool(settings.huggingface_api_key),
+        "gemini": bool(settings.google_api_key),
+        "anthropic": bool(settings.anthropic_api_key),
+        "local": True,
+    }
+    return {
+        "status": "ok",
+        "llm": f"{settings.llm_provider}:{settings.model_name}",
+        "llm_provider": settings.llm_provider,
+        "llm_model": settings.model_name,
+        "llm_fallbacks": [p.strip() for p in settings.llm_fallback_providers.split(",") if p.strip()],
+        "llm_configured": configured,
+        "frontend": {"api_base": "/api", "llm_config_source": "backend"},
+    }
 
 
 FRONTEND_DIST = Path(__file__).resolve().parents[1] / "frontend-dist"

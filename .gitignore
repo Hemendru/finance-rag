@@ -5,3 +5,10 @@ dist/
 .env
 backend/data/
 *.pyc
+
+datasets/benchmark_pdfs/
+datasets/finqa-source/
+datasets/tatqa-source/
+datasets/*.jsonl
+datasets/*.json
+datasets/*.py

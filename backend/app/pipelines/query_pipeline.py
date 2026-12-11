@@ -125,23 +125,33 @@ def understand_query(question: str) -> QueryPlan:
 def rerank(query: str, hits: list[dict], top_k: int) -> list[dict]:
     if not hits:
         return []
-    terms = {t for t in re.findall(r"[a-z0-9]{3,}", query.lower()) if t not in {"the", "and", "from", "what", "year", "file"}}
+
+    stop = {"the", "and", "from", "what", "which", "year", "file", "about", "was", "were", "did"}
+    terms = {t for t in re.findall(r"[a-z0-9]+", query.lower()) if len(t) >= 3 and t not in stop}
+    numbers = set(re.findall(r"-?\d+(?:\.\d+)?", query))
+    normalized_query = re.sub(r"[^a-z0-9]+", " ", query.lower()).strip()
 
     def score(hit: dict) -> float:
         text = f"{hit.get('filename', '')} {hit.get('section', '')} {hit.get('text', '')}".lower()
-        lexical = sum(1 for term in terms if term in text)
-        type_bonus = 0.15 if hit.get("type") == "table" and any(t in terms for t in ("table", "revenue", "margin", "total", "percentage")) else 0.0
-        return float(hit.get("score", 0.0)) + lexical * 0.035 + type_bonus
+        normalized_text = re.sub(r"[^a-z0-9]+", " ", text).strip()
+        lexical = sum(1.0 for term in terms if term in normalized_text)
+        phrase = 0.25 if len(normalized_query) >= 12 and normalized_query in normalized_text else 0.0
+        numeric = sum(0.12 for number in numbers if number in text)
+        table_bonus = 0.20 if hit.get("type") == "table" and any(t in terms for t in (
+            "table", "revenue", "margin", "total", "percentage", "amount", "change", "ratio", "expense")) else 0.0
+        filename_bonus = 0.12 if hit.get("filename") and hit["filename"].lower() in normalized_query else 0.0
+        return float(hit.get("score", 0.0)) + lexical * 0.06 + phrase + numeric + table_bonus + filename_bonus
 
     ranked = sorted(hits, key=score, reverse=True)
-    unique, seen = [], set()
+    unique, seen_chunks = [], set()
     for hit in ranked:
-        key = (hit.get("id"), hit.get("page"))
-        if key not in seen:
-            seen.add(key)
-            unique.append(hit)
-            if len(unique) >= top_k:
-                break
+        chunk_key = (hit.get("id"), hit.get("page"), hit.get("text", "")[:120])
+        if chunk_key in seen_chunks:
+            continue
+        seen_chunks.add(chunk_key)
+        unique.append(hit)
+        if len(unique) >= top_k:
+            break
     return unique
 
 
@@ -157,7 +167,7 @@ def retrieve(plan: QueryPlan, doc_ids: Optional[list[str]], top_k: int) -> tuple
         sparse = embed_sparse_query(query_text)
         for f in attempts:
             hits = hybrid_search(dense, sparse, f, settings.retrieval_k)
-            if len(hits) >= 3:
+            if hits:
                 for hit in hits:
                     if hit["id"] not in merged or hit["score"] > merged[hit["id"]]["score"]:
                         merged[hit["id"]] = hit
@@ -171,13 +181,17 @@ def retrieve(plan: QueryPlan, doc_ids: Optional[list[str]], top_k: int) -> tuple
 
 
 # ---- generation
-ANSWER_SYSTEM = """You are a careful financial analyst. Answer ONLY from the numbered evidence.
-If the evidence does not contain the answer, say so plainly. Quote figures exactly, with units
-and fiscal period. If 'Verified calculations' are given, use those results instead of computing.
-For the main answer, provide 4-5 complete sentences. Add 4-5 short key_points. Do not invent facts.
-For comparisons or multi-file questions, state which filename and page each conclusion comes from.
-Return JSON: {"answer":"<4-5 sentence final answer>","explanation":"<short reasoning, cite like [1], [2]>",
-"key_points":["<point 1>",...],"used":[<evidence numbers relied on>]}
+ANSWER_SYSTEM = """You are a precise financial analyst. Use ONLY the numbered evidence supplied below.
+Rules:
+1. Start with the exact answer in the first sentence: "X" or "The answer is X." Use no generic preamble.
+2. Quote exact numbers, units, currencies, fiscal periods, and labels. Never estimate or infer a missing value.
+3. Prefer retrieved table values over narrative prose when they conflict.
+4. If verified calculations are supplied, use their result instead of doing arithmetic.
+5. Explain multi-step arithmetic using cited evidence numbers in 1-2 short sentences.
+6. If evidence is insufficient, say: "The supplied evidence does not contain enough information." Do not guess.
+7. Return valid JSON with keys: answer, explanation, key_points, used.
+8. Keep `answer` to one short value or phrase. Put supporting detail in `explanation` and 4-5 concise facts in `key_points`.
+9. Cite evidence as [1], [2]. Name the filename and page for important conclusions.
 """
 
 
@@ -209,10 +223,17 @@ def run_query(question: str, doc_ids: Optional[list[str]] = None, top_k: Optiona
     except Exception as exc:
         log.warning("answer generation failed: %s", exc)
         cited = evidence[:3]
-        snippets = " ".join(e["text"].strip().replace("\n", " ")[:500] for e in cited)
+        snippets = " ".join(e["text"].strip().replace("\n", " ")[:900] for e in cited)
+        verified_calcs = [c for c in calcs if c.get("verified") and c.get("result") is not None]
+        if verified_calcs:
+            calc_summary = "; ".join(
+                f"{c['name']} is {c['result']} {c['unit']}" for c in verified_calcs[:3])
+            fallback_answer = f"The verified result is {calc_summary}. The relevant evidence is: {snippets[:2200]}"
+        else:
+            fallback_answer = f"The relevant evidence indicates: {snippets[:2200]}"
         return {
-            "answer": "No configured LLM provider is currently available. " + snippets,
-            "explanation": "Evidence-only fallback; configure an OpenAI, Hugging Face, Gemini, Anthropic, or local provider key.",
+            "answer": fallback_answer,
+            "explanation": "Evidence-only fallback while the configured LLM provider is unavailable.",
             "key_points": [e["filename"] + " — page " + str(e["page"]) for e in cited[:4]],
             "pages": sorted({e["page"] for e in cited}),
             "evidence": evidence,
@@ -224,8 +245,12 @@ def run_query(question: str, doc_ids: Optional[list[str]] = None, top_k: Optiona
     used = [i - 1 for i in out.get("used", []) if isinstance(i, int) and 0 < i <= len(evidence)]
     cited = [evidence[i] for i in used] or evidence[:3]
     key_points = [str(point).strip() for point in out.get("key_points", []) if str(point).strip()][:5]
+    answer = str(out.get("answer", "")).strip()
+    if not answer:
+        snippets = " ".join(e["text"].strip().replace("\n", " ")[:600] for e in cited)
+        answer = f"The supplied evidence indicates: {snippets[:1800]}"
     return {
-        "answer": out.get("answer", ""),
+        "answer": answer,
         "explanation": out.get("explanation", ""),
         "key_points": key_points,
         "pages": sorted({e["page"] for e in cited}),

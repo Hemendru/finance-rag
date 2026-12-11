@@ -2,6 +2,7 @@
 import json
 import logging
 import re
+import time
 from functools import lru_cache
 
 from .config import settings
@@ -14,14 +15,16 @@ class LLM:
 
     def _model_for(self, provider: str) -> str:
         if provider == "huggingface":
-            return settings.llm_model or settings.huggingface_model
-        defaults = {
-            "openai": "gpt-4o-mini",
-            "gemini": "gemini-3.5-flash-lite",
-            "anthropic": "claude-sonnet-5-5",
-            "local": "llama3.1",
-        }
-        return settings.llm_model or defaults.get(provider, "gpt-4o-mini")
+            return settings.huggingface_model
+        if provider == "openai":
+            return "gpt-4o-mini"
+        if provider == "anthropic":
+            return "claude-sonnet-5-5"
+        if provider == "local":
+            return "llama3.1"
+        if provider == "gemini":
+            return settings.llm_model or "gemini-3.5-flash-lite"
+        return settings.llm_model or "gpt-4o-mini"
 
     def _complete_once(self, provider: str, system: str, user: str,
                        json_mode: bool = False, max_tokens: int = 1500) -> str:
@@ -69,8 +72,22 @@ class LLM:
                 system_instruction=system, temperature=0,
                 response_mime_type="application/json" if json_mode else None)
             client = genai.Client(api_key=settings.google_api_key)
-            r = client.models.generate_content(
-                model=model, contents=user, config=cfg)
+            last_error = None
+            r = None
+            for attempt in range(3):
+                try:
+                    r = client.models.generate_content(
+                        model=model, contents=user, config=cfg)
+                    break
+                except Exception as exc:
+                    message = str(exc)
+                    last_error = exc
+                    if "503" not in message and "429" not in message:
+                        raise
+                    if attempt < 2:
+                        time.sleep(2 ** attempt)
+            if r is None:
+                raise last_error
             text = r.text or ""
             usage = getattr(r, "usage_metadata", None)
             if usage:

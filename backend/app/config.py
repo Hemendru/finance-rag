@@ -27,10 +27,10 @@ class Settings(BaseSettings):
     local_llm_base_url: str = "http://localhost:11434/v1"
     llm_query_rewrite: bool = False
 
-    retrieval_k: int = 30   # candidates pulled from Qdrant
-    top_k: int = 6          # evidence kept after reranking
-    chunk_chars: int = 1400
-    chunk_overlap: int = 200
+    retrieval_k: int = 50   # candidates pulled from dense + BM25 hybrid search
+    top_k: int = 10         # evidence kept after reranking
+    chunk_chars: int = 1800
+    chunk_overlap: int = 300
     quick_page_limit: int = 0
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
